@@ -129,14 +129,14 @@ def run_single(scenario_key: str, n_nodes: int, packets_per_node: int):
     Повертає (star_pdr, mesh_pdr, star_energy_mah, mesh_energy_mah)
     або None при помилці (не вдалося розмістити вузли).
     """
-    scenario_name, obstacles_count, obs_profile = SCENARIO_DEFS[scenario_key]
+    scenario_name, obstacles_count, obstacle_type = SCENARIO_DEFS[scenario_key]
 
     scene = SceneBuilder(GATEWAY_POS)
     scene_cfg = SceneConfig(
         field_size=BASE_PHY["field_size"],
         obstacles_count=obstacles_count,
         nodes_count=n_nodes,
-        obstacle_profile=obs_profile,
+        obstacle_type=obstacle_type,
         node_profile="uniform",
     )
     scene.generate_obstacles(scene_cfg)
@@ -150,8 +150,7 @@ def run_single(scenario_key: str, n_nodes: int, packets_per_node: int):
         config=cfg,
         gateway_pos=GATEWAY_POS,
         nodes=nodes,
-        is_blocked_cb=scene.is_blocked,
-        is_point_in_obstacle_cb=scene.is_point_in_obstacle,
+        scene=scene.scene if hasattr(scene, "scene") else scene,
     )
 
     n_total    = len(nodes) + 1

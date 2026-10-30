@@ -337,14 +337,14 @@ class DynamicVisualizer:
         step_s       = self.step_var.get()
         pdr_win      = self.pdr_window_var.get()
 
-        scenario_name, _, obs_profile = SCENARIO_DEFS[scenario_key]
+        scenario_name, _, obs_type = SCENARIO_DEFS[scenario_key]
 
         scene = SceneBuilder(GATEWAY_POS)
         scene_cfg = SceneConfig(
             field_size=BASE_PHY["field_size"],
             obstacles_count=n_obs,
             nodes_count=n_nodes,
-            obstacle_profile=obs_profile,
+            obstacle_type=obs_type,
             node_profile="uniform",
         )
         self.obstacles = scene.generate_obstacles(scene_cfg)
@@ -367,8 +367,7 @@ class DynamicVisualizer:
             config=cfg,
             gateway_pos=GATEWAY_POS,
             nodes=nodes,
-            is_blocked_cb=scene.is_blocked,
-            is_point_in_obstacle_cb=scene.is_point_in_obstacle,
+            scene=scene.scene if hasattr(scene, "scene") else scene,
         )
 
         n_total    = len(nodes) + 1

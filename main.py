@@ -151,8 +151,7 @@ class LoRaMeshSim:
             config=self.build_config(),
             gateway_pos=self.gateway_pos,
             nodes=self.nodes,
-            is_blocked_cb=self.scene_builder.is_blocked,
-            is_point_in_obstacle_cb=self.scene_builder.is_point_in_obstacle,
+            scene=self.scene_builder.scene,
         )
 
     def build_scene_config(self):
@@ -160,7 +159,7 @@ class LoRaMeshSim:
             field_size=self.field_size.get(),
             obstacles_count=self.obstacles_count.get(),
             nodes_count=self.nodes_count.get(),
-            obstacle_profile=self.obstacle_profile.get(),
+            obstacle_type=self.obstacle_profile.get(),
             node_profile=self.node_profile.get(),
         )
 
