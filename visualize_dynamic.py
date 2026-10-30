@@ -32,8 +32,9 @@ from simulation_core import LoRaSimulationEngine, SimulationConfig
 
 GATEWAY_POS = np.array([0.0, 0.0])
 
-STAR_COLOR  = "#1565C0"
-MESH_COLOR  = "#2E7D32"
+STAR_COLOR = "#1565C0"
+MESH_COLOR = "#2E7D32"
+FLOOD_COLOR = "#D84315"
 
 SCENARIO_DEFS = {
     "ideal": ("ideal",  0, "mixed"),
@@ -58,7 +59,7 @@ BASE_PHY = dict(
     path_loss_exp=2.8,
     distance_radius_km=2.0,
     link_model="realistic",
-    routing_model="balanced",
+    routing_model="managed_flooding",
     packet_interval_s=60.0,
     max_retries=2,
     mobility_speed=0.004,
@@ -97,7 +98,7 @@ def extract_pdr_series(trace: list, window: int = 10):
     if not events:
         return np.array([]), np.array([]), np.array([])
 
-    times     = np.array([f["time"] for f in events])
+    times = np.array([f["time"] for f in events])
     delivered = np.array([f["details"].get("delivered", False) for f in events], dtype=float)
 
     rolling = np.array([
@@ -136,7 +137,7 @@ def extract_delays_retries(trace: list):
     retries   — для всіх (attempts - 1).
     """
     events = [f for f in trace if f["event"] == "packet"]
-    delays  = [f["details"]["delay_s"]      for f in events if f["details"].get("delivered")]
+    delays = [f["details"]["delay_s"] for f in events if f["details"].get("delivered")]
     retries = [f["details"]["attempts"] - 1 for f in events]
     return np.array(delays), np.array(retries, dtype=int)
 
@@ -146,12 +147,12 @@ def extract_delays_retries(trace: list):
 class DynamicVisualizer:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("LoRa Dynamic Visualizer")
+        self.root.title("LoRa Dynamic Visualizer — CAD & Managed Flooding")
         self.root.minsize(1280, 720)
 
-        self.fig        = None
+        self.fig = None
         self.mpl_canvas = None
-        self.obstacles  = []
+        self.obstacles = []
 
         self._build_ui()
 
@@ -162,11 +163,11 @@ class DynamicVisualizer:
         pane.pack(fill=tk.BOTH, expand=True)
 
         # ── Ліва панель: налаштування ─────────────────────────────────────────
-        left = ttk.Frame(pane, width=310)
+        left = ttk.Frame(pane, width=330)
         left.pack_propagate(False)
         pane.add(left, weight=0)
 
-        ctrl_canvas = tk.Canvas(left, width=300, highlightthickness=0)
+        ctrl_canvas = tk.Canvas(left, width=315, highlightthickness=0)
         ctrl_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         sb = ttk.Scrollbar(left, orient=tk.VERTICAL, command=ctrl_canvas.yview)
         sb.pack(side=tk.RIGHT, fill=tk.Y)
@@ -201,46 +202,76 @@ class DynamicVisualizer:
     def _build_controls(self, parent: ttk.Frame):
         pad = {"padx": 8, "pady": 3}
 
+        # ── Перемикачі оптимізацій ────────────────────────────────────────────
+        opt = ttk.LabelFrame(parent, text="Перемикачі оптимізацій")
+        opt.pack(fill="x", **pad)
+
+        self.cad_lbt_var = tk.BooleanVar(value=True)
+        self.cad_duty_var = tk.BooleanVar(value=True)
+        self.backoff_var = tk.BooleanVar(value=True)
+        self.duty_cycle_var = tk.BooleanVar(value=False)
+        self.rssi_snr_var = tk.BooleanVar(value=True)
+        self.battery_thresh_var = tk.BooleanVar(value=True)
+        self.dup_supp_var = tk.BooleanVar(value=True)
+
+        for lbl, var in [
+            ("CAD перед передачею (LBT / CSMA)", self.cad_lbt_var),
+            ("CAD-сон замість постійного прийому", self.cad_duty_var),
+            ("Випадкова затримка (проти колізій)", self.backoff_var),
+            ("Обмеження Duty Cycle (1%)", self.duty_cycle_var),
+            ("Фільтр за RSSI/SNR (без GNSS)", self.rssi_snr_var),
+            ("Поріг заряду батареї (> 20%)", self.battery_thresh_var),
+            ("Придушення дублікатів ретрансляції", self.dup_supp_var),
+        ]:
+            ttk.Checkbutton(opt, text=lbl, variable=var).pack(anchor="w", padx=4, pady=1)
+
         # ── Симуляція ─────────────────────────────────────────────────────────
         sim = ttk.LabelFrame(parent, text="Параметри симуляції")
         sim.pack(fill="x", **pad)
 
         def row(label, widget_factory):
-            ttk.Label(sim, text=label).pack(anchor="w", padx=4, pady=(6, 0))
+            ttk.Label(sim, text=label).pack(anchor="w", padx=4, pady=(5, 0))
             w = widget_factory(sim)
             w.pack(fill="x", padx=4, pady=2)
             return w
 
-        self.scenario_var = tk.StringVar(value="ideal")
+        self.scenario_var = tk.StringVar(value="dense")
         row("Сценарій середовища:",
             lambda f: ttk.Combobox(f, textvariable=self.scenario_var,
                                    values=("ideal", "noisy", "dense"), state="readonly"))
 
-        self.topology_var = tk.StringVar(value="mesh")
-        row("Топологія:",
-            lambda f: ttk.Combobox(f, textvariable=self.topology_var,
-                                   values=("star", "mesh", "обидві"), state="readonly"))
+        self.topology_var = tk.StringVar(value="хвильовий vs керований")
+        row("Режим порівняння / Топологія:",
+            lambda f: ttk.Combobox(
+                f,
+                textvariable=self.topology_var,
+                values=("хвильовий vs керований", "обидві (star vs mesh)", "managed_flooding", "basic_flooding", "star", "mesh"),
+                state="readonly",
+            ))
 
-        self.nodes_var = tk.IntVar(value=20)
+        self.nodes_var = tk.IntVar(value=25)
         row("Кількість вузлів:",
             lambda f: ttk.Spinbox(f, textvariable=self.nodes_var,
                                   from_=5, to=100, increment=5))
 
-        self.packets_var = tk.IntVar(value=20)
+        self.packets_var = tk.IntVar(value=15)
         row("Пакетів на вузол:",
             lambda f: ttk.Spinbox(f, textvariable=self.packets_var,
                                   from_=5, to=200, increment=5))
 
-        self.obstacles_var = tk.IntVar(value=4)
+        self.obstacles_var = tk.IntVar(value=6)
         row("Кількість перешкод:",
             lambda f: ttk.Spinbox(f, textvariable=self.obstacles_var,
                                   from_=0, to=30, increment=1))
 
-        self.routing_var = tk.StringVar(value="balanced")
+        self.routing_var = tk.StringVar(value="managed_flooding")
         row("Маршрутизація Mesh:",
-            lambda f: ttk.Combobox(f, textvariable=self.routing_var,
-                                   values=("balanced", "min_hops", "distance_first"),
-                                   state="readonly"))
+            lambda f: ttk.Combobox(
+                f,
+                textvariable=self.routing_var,
+                values=("managed_flooding", "basic_flooding", "balanced", "min_hops", "distance_first"),
+                state="readonly",
+            ))
 
         self.pdr_window_var = tk.IntVar(value=10)
         row("Вікно PDR (пакетів):",
@@ -255,7 +286,7 @@ class DynamicVisualizer:
         mob_row = ttk.Frame(mob)
         mob_row.pack(fill="x", padx=4, pady=4)
         ttk.Radiobutton(mob_row, text="Статична", variable=self.mobility_var,
-                        value="static",  command=self._on_mob_change).pack(side=tk.LEFT)
+                        value="static", command=self._on_mob_change).pack(side=tk.LEFT)
         ttk.Radiobutton(mob_row, text="Динамічна", variable=self.mobility_var,
                         value="dynamic", command=self._on_mob_change).pack(side=tk.LEFT, padx=8)
 
@@ -273,10 +304,10 @@ class DynamicVisualizer:
         vis = ttk.LabelFrame(parent, text="Що відображати")
         vis.pack(fill="x", **pad)
 
-        self.show_traj  = tk.BooleanVar(value=True)
-        self.show_pdr   = tk.BooleanVar(value=True)
-        self.show_conn  = tk.BooleanVar(value=True)
-        self.show_hist  = tk.BooleanVar(value=True)
+        self.show_traj = tk.BooleanVar(value=True)
+        self.show_pdr = tk.BooleanVar(value=True)
+        self.show_conn = tk.BooleanVar(value=True)
+        self.show_hist = tk.BooleanVar(value=True)
 
         def chk(text, var, hint=""):
             f = ttk.Frame(vis)
@@ -300,7 +331,7 @@ class DynamicVisualizer:
 
         self.status_var = tk.StringVar(value="Готово до запуску.")
         ttk.Label(btn, textvariable=self.status_var,
-                  wraplength=270, foreground="gray",
+                  wraplength=290, foreground="gray",
                   justify="left").pack(anchor="w", padx=4, pady=(0, 6))
 
         self._on_mob_change()
@@ -327,15 +358,15 @@ class DynamicVisualizer:
 
     def _do_run(self):
         scenario_key = self.scenario_var.get()
-        topology     = self.topology_var.get()
-        n_nodes      = self.nodes_var.get()
-        n_packets    = self.packets_var.get()
-        n_obs        = self.obstacles_var.get()
-        routing      = self.routing_var.get()
-        is_dynamic   = self.mobility_var.get() == "dynamic"
-        speed        = self.speed_var.get()
-        step_s       = self.step_var.get()
-        pdr_win      = self.pdr_window_var.get()
+        topology = self.topology_var.get()
+        n_nodes = self.nodes_var.get()
+        n_packets = self.packets_var.get()
+        n_obs = self.obstacles_var.get()
+        routing = self.routing_var.get()
+        is_dynamic = self.mobility_var.get() == "dynamic"
+        speed = self.speed_var.get()
+        step_s = self.step_var.get()
+        pdr_win = self.pdr_window_var.get()
 
         scenario_name, _, obs_type = SCENARIO_DEFS[scenario_key]
 
@@ -356,11 +387,18 @@ class DynamicVisualizer:
 
         cfg = SimulationConfig(**{
             **BASE_PHY,
-            "packets_per_node":  n_packets,
-            "routing_model":     routing,
-            "mobility_enabled":  is_dynamic,
-            "mobility_speed":    speed,
-            "mobility_step_s":   step_s,
+            "packets_per_node": n_packets,
+            "routing_model": routing,
+            "mobility_enabled": is_dynamic,
+            "mobility_speed": speed,
+            "mobility_step_s": step_s,
+            "cad_lbt_enabled": self.cad_lbt_var.get(),
+            "cad_duty_cycling_enabled": self.cad_duty_var.get(),
+            "random_backoff_enabled": self.backoff_var.get(),
+            "duty_cycle_enabled": self.duty_cycle_var.get(),
+            "rssi_snr_routing_enabled": self.rssi_snr_var.get(),
+            "battery_threshold_enabled": self.battery_thresh_var.get(),
+            "duplicate_suppression_enabled": self.dup_supp_var.get(),
         })
 
         engine = LoRaSimulationEngine(
@@ -370,14 +408,15 @@ class DynamicVisualizer:
             scene=scene.scene if hasattr(scene, "scene") else scene,
         )
 
-        n_total    = len(nodes) + 1
+        n_total = len(nodes) + 1
         velocities = engine.sample_velocities(n_total)
 
-        modes = []
-        if topology in ("star", "обидві"):
-            modes.append("star")
-        if topology in ("mesh", "обидві"):
-            modes.append("mesh")
+        if topology == "хвильовий vs керований":
+            modes = ["basic_flooding", "managed_flooding"]
+        elif topology in ("обидві", "обидві (star vs mesh)"):
+            modes = ["star", "mesh"]
+        else:
+            modes = [topology]
 
         results = {}
         for idx, mode in enumerate(modes):
@@ -395,8 +434,8 @@ class DynamicVisualizer:
 
         summary = "  |  ".join(
             f"{m.upper()} PDR={r['pdr']:.1f}%  "
-            f"затр.={r['avg_delay']:.2f}с  "
-            f"ретр.={r['avg_retry']:.1f}"
+            f"кол.={r.get('collisions', 0)}  "
+            f"E={np.sum(r['energy'][1:]):.2f}mAh"
             for m, r in results.items()
         )
         self._status(summary, "darkgreen")
@@ -411,7 +450,6 @@ class DynamicVisualizer:
         if self.fig:
             plt.close(self.fig)
 
-        # Визначаємо активні панелі (крім карти, яка завжди є)
         extras = []
         if self.show_pdr.get():
             extras.append("pdr")
@@ -422,13 +460,10 @@ class DynamicVisualizer:
 
         show_traj = self.show_traj.get() and is_dynamic
 
-        # ── Сітка підграфіків ─────────────────────────────────────────────────
-        # Карта завжди займає першу колонку (всю висоту).
-        # Решта панелей — у правій колонці, вертикально.
         n_extra = len(extras)
         n_right_rows = max(n_extra, 1)
 
-        pw = max(self.plot_frame.winfo_width(),  900)
+        pw = max(self.plot_frame.winfo_width(), 900)
         ph = max(self.plot_frame.winfo_height(), 640)
         self.fig = plt.figure(figsize=(pw / 96, ph / 96), dpi=96)
 
@@ -443,7 +478,7 @@ class DynamicVisualizer:
                 wspace=0.38,
                 hspace=0.42,
                 left=0.06, right=0.97,
-                top=0.93,  bottom=0.08,
+                top=0.93, bottom=0.08,
             )
             ax_map = self.fig.add_subplot(gs[:, 0])
             axes_extra = {
@@ -451,26 +486,33 @@ class DynamicVisualizer:
                 for i, key in enumerate(extras)
             }
 
-        # ── Карта ─────────────────────────────────────────────────────────────
         self._draw_map(ax_map, results, show_traj)
 
-        mode_colors = {"star": STAR_COLOR, "mesh": MESH_COLOR}
+        mode_colors = {
+            "star": STAR_COLOR,
+            "mesh": MESH_COLOR,
+            "basic_flooding": FLOOD_COLOR,
+            "managed_flooding": MESH_COLOR,
+        }
         mode_labels = {
             "star": "Зірка (LoRaWAN)",
             "mesh": "Сітка (LoRa Mesh)",
+            "basic_flooding": "Базовий хвильовий",
+            "managed_flooding": "Керований флудинг (+CAD)",
         }
 
-        # ── PDR у часі ────────────────────────────────────────────────────────
         if "pdr" in axes_extra:
             ax = axes_extra["pdr"]
             for mode, res in results.items():
                 t, roll, cum = extract_pdr_series(res["trace"], pdr_win)
                 if len(t) == 0:
                     continue
-                ax.plot(t, roll, color=mode_colors[mode], alpha=0.45,
-                        linewidth=1.2, label=f"{mode_labels[mode]} (ковзне)")
-                ax.plot(t, cum,  color=mode_colors[mode], linewidth=2.0,
-                        linestyle="--", label=f"{mode_labels[mode]} (нарост.)")
+                clr = mode_colors.get(mode, MESH_COLOR)
+                lbl = mode_labels.get(mode, mode)
+                ax.plot(t, roll, color=clr, alpha=0.45,
+                        linewidth=1.2, label=f"{lbl} (ковзне)")
+                ax.plot(t, cum, color=clr, linewidth=2.0,
+                        linestyle="--", label=f"{lbl} (нарост.)")
             ax.set_title("PDR у часі")
             ax.set_xlabel("Час (с)")
             ax.set_ylabel("PDR (%)")
@@ -478,7 +520,6 @@ class DynamicVisualizer:
             ax.legend(fontsize=8, ncol=1)
             ax.grid(True, linestyle="--", alpha=0.4)
 
-        # ── Зв'язність у часі ─────────────────────────────────────────────────
         if "conn" in axes_extra:
             ax = axes_extra["conn"]
             n_total_nodes = len(list(results.values())[0]["positions"]) - 1
@@ -486,8 +527,8 @@ class DynamicVisualizer:
                 t, cnt = extract_connectivity_series(res["trace"], mode)
                 if len(t) == 0:
                     continue
-                ax.plot(t, cnt, color=mode_colors[mode], linewidth=2.0,
-                        label=mode_labels[mode])
+                ax.plot(t, cnt, color=mode_colors.get(mode, MESH_COLOR), linewidth=2.0,
+                        label=mode_labels.get(mode, mode))
             ax.axhline(n_total_nodes, color="gray", linestyle=":",
                        linewidth=1.2, label=f"Всього вузлів ({n_total_nodes})")
             ax.set_title("Зв'язність мережі у часі")
@@ -497,17 +538,14 @@ class DynamicVisualizer:
             ax.legend(fontsize=8)
             ax.grid(True, linestyle="--", alpha=0.4)
 
-        # ── Гістограми: затримки та ретраї ────────────────────────────────────
         if "hist" in axes_extra:
             ax = axes_extra["hist"]
-            # Ділимо вісь X на дві частини: зліва — затримки, справа — ретраї
-            ax.set_visible(False)  # ховаємо основний axes
-            # Вставляємо два підграфіки через inset
+            ax.set_visible(False)
             bbox = ax.get_position()
-            left_ax  = self.fig.add_axes([bbox.x0,
-                                          bbox.y0,
-                                          bbox.width * 0.47,
-                                          bbox.height])
+            left_ax = self.fig.add_axes([bbox.x0,
+                                         bbox.y0,
+                                         bbox.width * 0.47,
+                                         bbox.height])
             right_ax = self.fig.add_axes([bbox.x0 + bbox.width * 0.53,
                                           bbox.y0,
                                           bbox.width * 0.47,
@@ -515,15 +553,15 @@ class DynamicVisualizer:
 
             for mode, res in results.items():
                 delays, retries = extract_delays_retries(res["trace"])
-                c = mode_colors[mode]
-                lbl = mode_labels[mode]
+                c = mode_colors.get(mode, MESH_COLOR)
+                lbl = mode_labels.get(mode, mode)
 
                 if len(delays):
                     left_ax.hist(delays, bins=14, alpha=0.6, color=c,
                                  edgecolor="white", linewidth=0.4, label=lbl)
                 if len(retries):
                     max_r = int(retries.max()) + 1
-                    bins  = np.arange(-0.5, max_r + 0.5)
+                    bins = np.arange(-0.5, max_r + 0.5)
                     right_ax.hist(retries, bins=bins, alpha=0.6, color=c,
                                   edgecolor="white", linewidth=0.4, label=lbl)
 
@@ -539,12 +577,11 @@ class DynamicVisualizer:
             right_ax.legend(fontsize=8)
             right_ax.grid(True, linestyle="--", alpha=0.4)
 
-        # ── Заголовок і відображення ──────────────────────────────────────────
         scenario_ua = {"ideal": "Ideal", "noisy": "Noisy", "dense": "Dense"}
         mob_ua = "динамічна" if is_dynamic else "статична"
         self.fig.suptitle(
             f"LoRa симуляція | Сценарій: {scenario_ua.get(scenario_key)}  "
-            f"| Мобільність: {mob_ua}  | Топологія: {topology}",
+            f"| Мобільність: {mob_ua}  | Режим: {topology}",
             fontsize=11,
         )
 
@@ -558,35 +595,39 @@ class DynamicVisualizer:
         NavigationToolbar2Tk(mpl_canvas, toolbar_frame).update()
         self.mpl_canvas = mpl_canvas
 
-    # ── Малювання карти ───────────────────────────────────────────────────────
-
     def _draw_map(self, ax, results: dict, show_traj: bool):
-        """Просторова карта: перешкоди, траєкторії, фінальний стан топології."""
         fs = BASE_PHY["field_size"] / 2.0
         ax.set_aspect("equal")
         ax.set_xlim(-fs - 0.4, fs + 0.4)
         ax.set_ylim(-fs - 0.4, fs + 0.4)
 
-        # Перешкоди
         for x, y, w, h in self.obstacles:
             ax.add_patch(Rectangle((x, y), w, h,
                                    color="#c0392b", alpha=0.28, zorder=1,
                                    linewidth=0.8, edgecolor="#922b21"))
 
-        mode_colors = {"star": STAR_COLOR, "mesh": MESH_COLOR}
-        mode_labels = {"star": "Зірка", "mesh": "Сітка"}
-        # якщо обидві топології — трохи зменшуємо непрозорість щоб не зливались
+        mode_colors = {
+            "star": STAR_COLOR,
+            "mesh": MESH_COLOR,
+            "basic_flooding": FLOOD_COLOR,
+            "managed_flooding": MESH_COLOR,
+        }
+        mode_labels = {
+            "star": "Зірка",
+            "mesh": "Сітка",
+            "basic_flooding": "Базовий флудинг",
+            "managed_flooding": "Керований (+CAD)",
+        }
         alpha_node = 0.80 if len(results) == 1 else 0.65
 
         for mode, res in results.items():
-            color     = mode_colors[mode]
+            color = mode_colors.get(mode, MESH_COLOR)
             positions = res["positions"]
-            n         = len(positions)
-            parent    = res["parent"]
-            direct    = res["direct_links"]
-            trace     = res["trace"]
+            n = len(positions)
+            parent = res["parent"]
+            direct = res["direct_links"]
+            trace = res["trace"]
 
-            # ── Траєкторії руху ───────────────────────────────────────────────
             if show_traj:
                 paths = extract_trajectories(trace)
                 for node_id, pts in paths.items():
@@ -594,20 +635,17 @@ class DynamicVisualizer:
                         continue
                     xs = [p[1] for p in pts]
                     ys = [p[2] for p in pts]
-                    k  = len(xs)
-                    # Від блідого (старт) до насиченого (фініш)
+                    k = len(xs)
                     for j in range(k - 1):
                         t_ratio = j / max(k - 2, 1)
-                        alpha   = 0.05 + 0.40 * t_ratio
-                        lw      = 0.6 + 0.7 * t_ratio
+                        alpha = 0.05 + 0.40 * t_ratio
+                        lw = 0.6 + 0.7 * t_ratio
                         ax.plot([xs[j], xs[j + 1]], [ys[j], ys[j + 1]],
                                 color=color, alpha=alpha, linewidth=lw, zorder=2)
-                    # Точка старту
                     ax.scatter(xs[0], ys[0], s=12, color=color, alpha=0.3,
                                marker="o", zorder=3, linewidths=0)
 
-            # ── Ребра топології (фінальний стан) ──────────────────────────────
-            if mode == "mesh":
+            if mode != "star":
                 for i in range(1, n):
                     p = int(parent[i])
                     if p != -1:
@@ -616,7 +654,7 @@ class DynamicVisualizer:
                             [positions[i, 1], positions[p, 1]],
                             color=color, alpha=0.35, linewidth=1.3, zorder=3,
                         )
-            else:  # star
+            else:
                 for i in range(1, n):
                     if direct[i]:
                         ax.plot(
@@ -626,8 +664,7 @@ class DynamicVisualizer:
                             linestyle="--", zorder=3,
                         )
 
-            # ── Фінальні позиції вузлів ───────────────────────────────────────
-            if mode == "mesh":
+            if mode != "star":
                 node_clr = [
                     "#27ae60" if parent[i] != -1 else "#e74c3c"
                     for i in range(1, n)
@@ -642,10 +679,9 @@ class DynamicVisualizer:
                 positions[1:, 0], positions[1:, 1],
                 c=node_clr, s=40, edgecolors="white", linewidths=0.6,
                 alpha=alpha_node, zorder=5,
-                label=f"{mode_labels[mode]}  PDR={res['pdr']:.1f}%",
+                label=f"{mode_labels.get(mode, mode)}  PDR={res['pdr']:.1f}%",
             )
 
-        # Gateway
         ax.scatter(
             GATEWAY_POS[0], GATEWAY_POS[1],
             s=280, c="gold", marker="*",
@@ -660,9 +696,7 @@ class DynamicVisualizer:
         ax.legend(fontsize=8, loc="lower right", framealpha=0.9)
 
 
-# ── Точка входу ───────────────────────────────────────────────────────────────
-
 if __name__ == "__main__":
     root = tk.Tk()
-    app  = DynamicVisualizer(root)
+    app = DynamicVisualizer(root)
     root.mainloop()

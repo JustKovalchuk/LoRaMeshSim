@@ -21,6 +21,8 @@ from .node import (
 )
 from .phy import LoRaRadioProfile
 from .routing import (
+    BasicFloodingStrategy,
+    ManagedFloodingStrategy,
     MeshDijkstraRoutingStrategy,
     RoutingMetricType,
     RoutingStrategy,
@@ -50,6 +52,8 @@ __all__ = [
     "RoutingStrategy",
     "StarRoutingStrategy",
     "MeshDijkstraRoutingStrategy",
+    "BasicFloodingStrategy",
+    "ManagedFloodingStrategy",
     "RoutingMetricType",
     "LoRaNetwork",
     "SimulationConfig",

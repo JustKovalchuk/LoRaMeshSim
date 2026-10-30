@@ -23,6 +23,16 @@ class NodeMetrics:
     retries_count: int = 0
     energy_consumed: float = 0.0
     delays: list[float] = field(default_factory=list)
+    tx_time: float = 0.0
+    rx_time: float = 0.0
+    cad_time: float = 0.0
+    idle_time: float = 0.0
+    sleep_time: float = 0.0
+    cad_checks_count: int = 0
+    cad_busy_count: int = 0
+    collisions_count: int = 0
+    suppressed_relays_count: int = 0
+    duty_cycle_delays_count: int = 0
 
     @property
     def pdr(self) -> float:
@@ -43,6 +53,16 @@ class NodeMetrics:
         self.retries_count = 0
         self.energy_consumed = 0.0
         self.delays.clear()
+        self.tx_time = 0.0
+        self.rx_time = 0.0
+        self.cad_time = 0.0
+        self.idle_time = 0.0
+        self.sleep_time = 0.0
+        self.cad_checks_count = 0
+        self.cad_busy_count = 0
+        self.collisions_count = 0
+        self.suppressed_relays_count = 0
+        self.duty_cycle_delays_count = 0
 
 
 class MobilityModel(ABC):
@@ -95,6 +115,7 @@ class BaseNode:
         role: NodeRole = NodeRole.DEVICE,
         radio: Optional[LoRaRadioProfile] = None,
         mobility: Optional[MobilityModel] = None,
+        battery_capacity: float = 10.0,
     ) -> None:
         self.node_id = node_id
         self.position = position
@@ -103,6 +124,17 @@ class BaseNode:
         self.radio = radio or LoRaRadioProfile()
         self.mobility = mobility or StationaryMobility()
         self.metrics = NodeMetrics()
+        self.battery_capacity = max(1e-6, battery_capacity)
+        self.next_available_tx_time = 0.0
+        self.seen_packets: set[tuple[int, int]] = set()
+        self.gateway_rank: float = 0.0 if role == NodeRole.GATEWAY else float("inf")
+        self.gateway_rssi: float = 0.0 if role == NodeRole.GATEWAY else -200.0
+        self.gateway_snr: float = 20.0 if role == NodeRole.GATEWAY else -50.0
+
+    @property
+    def battery_percent(self) -> float:
+        remaining = max(0.0, self.battery_capacity - self.metrics.energy_consumed)
+        return (remaining / self.battery_capacity) * 100.0
 
     def set_random_velocity(self, speed: float) -> None:
         ang = random.uniform(0.0, 2.0 * math.pi)
@@ -111,15 +143,36 @@ class BaseNode:
     def step_mobility(self, dt: float, scene: Scene) -> None:
         self.mobility.step(self, dt, scene)
 
-    def record_tx(self, energy: float) -> None:
+    def record_tx(self, energy: float, duration_s: float = 0.0) -> None:
         self.metrics.energy_consumed += energy
+        self.metrics.tx_time += duration_s
 
-    def record_rx(self, energy: float) -> None:
+    def record_rx(self, energy: float, duration_s: float = 0.0) -> None:
         self.metrics.energy_consumed += energy
+        self.metrics.rx_time += duration_s
 
-    def record_relay(self, energy: float) -> None:
+    def record_relay(self, energy: float, duration_s: float = 0.0) -> None:
         self.metrics.packets_relayed += 1
         self.metrics.energy_consumed += energy
+        self.metrics.tx_time += duration_s
+
+    def record_cad(self, energy: float, duration_s: float, busy: bool = False) -> None:
+        self.metrics.energy_consumed += energy
+        self.metrics.cad_time += duration_s
+        self.metrics.cad_checks_count += 1
+        if busy:
+            self.metrics.cad_busy_count += 1
+
+    def record_sleep_idle(
+        self,
+        sleep_energy: float,
+        sleep_duration: float,
+        idle_energy: float = 0.0,
+        idle_duration: float = 0.0,
+    ) -> None:
+        self.metrics.energy_consumed += sleep_energy + idle_energy
+        self.metrics.sleep_time += sleep_duration
+        self.metrics.idle_time += idle_duration
 
     def record_packet(self, delivered: bool, delay: Optional[float] = None, attempts: int = 1) -> None:
         self.metrics.packets_generated += 1
@@ -139,7 +192,10 @@ class BaseNode:
             "vy": self.velocity.y,
             "pdr": self.metrics.pdr,
             "energy": self.metrics.energy_consumed,
+            "battery_pct": self.battery_percent,
             "relayed": self.metrics.packets_relayed,
+            "cad_checks": self.metrics.cad_checks_count,
+            "collisions": self.metrics.collisions_count,
         }
 
 

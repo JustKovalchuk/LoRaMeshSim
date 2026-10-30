@@ -11,7 +11,7 @@ from scene_builder import SceneBuilder, SceneConfig
 from simulation_core import LoRaSimulationEngine, SimulationConfig
 
 
-def node_color(direct, mesh_connected):
+def node_color(direct: bool, mesh_connected: bool) -> str:
     if direct and mesh_connected:
         return "#3498db"
     if mesh_connected:
@@ -19,7 +19,7 @@ def node_color(direct, mesh_connected):
     return "#e74c3c"
 
 
-def draw_network_topology(ax, positions, parent, direct_links):
+def draw_network_topology(ax, positions: np.ndarray, parent: np.ndarray, direct_links: np.ndarray) -> None:
     for i in range(1, len(positions)):
         p = int(parent[i])
         if p != -1:
@@ -44,18 +44,18 @@ def draw_network_topology(ax, positions, parent, direct_links):
 
 
 class LoRaMeshSim:
-    def __init__(self, root):
+    def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("LoRa Star vs Mesh Network Simulator")
+        self.root.title("LoRa Mesh Simulator — CAD / CSMA & Managed Flooding")
 
         # --- Фізичні параметри LoRa (SX127x) ---
-        self.v_supply = 3.3       # Напруга живлення (В)
-        
+        self.v_supply = 3.3
+
         self.tx_currents = {
             20: 0.120,   # +20 dBm (PA_BOOST)
             17: 0.087,   # +17 dBm (PA_BOOST)
             13: 0.029,   # +13 dBm (RFO)
-            7:  0.020    # +7 dBm (RFO)
+            7: 0.020,    # +7 dBm (RFO)
         }
         self.current_tx_power = 17
         self.i_rx_lna_on = 0.0115
@@ -75,9 +75,9 @@ class LoRaMeshSim:
         self.path_loss_exp = 2.8
 
         # Параметри симуляції
-        self.unit_mode = tk.StringVar(value="Joules")
+        self.unit_mode = tk.StringVar(value="mAh")
         self.nodes_count = tk.IntVar(value=30)
-        self.obstacles_count = tk.IntVar(value=4)
+        self.obstacles_count = tk.IntVar(value=8)
         self.field_size = tk.DoubleVar(value=6.0)
         self.r_max = tk.DoubleVar(value=2.0)
         self.mobility_mode = tk.StringVar(value="static")
@@ -86,12 +86,23 @@ class LoRaMeshSim:
         self.routing_update_s = tk.DoubleVar(value=3.0)
         self.packet_interval_s = tk.DoubleVar(value=60.0)
         self.max_retries = tk.IntVar(value=2)
-        self.packets_per_node = tk.IntVar(value=30)
-        self.scenario = tk.StringVar(value="ideal")
+        self.packets_per_node = tk.IntVar(value=20)
+        self.scenario = tk.StringVar(value="dense")
         self.link_model = tk.StringVar(value="realistic")
-        self.routing_model = tk.StringVar(value="balanced")
+        self.routing_model = tk.StringVar(value="managed_flooding")
+        self.comparison_mode = tk.StringVar(value="flooding_vs_managed")
         self.obstacle_profile = tk.StringVar(value="mixed")
         self.node_profile = tk.StringVar(value="uniform")
+
+        # Перемикачі оптимізацій (MAC / Маршрутизація)
+        self.cad_lbt_enabled = tk.BooleanVar(value=True)
+        self.cad_duty_cycling_enabled = tk.BooleanVar(value=True)
+        self.random_backoff_enabled = tk.BooleanVar(value=True)
+        self.duty_cycle_enabled = tk.BooleanVar(value=False)
+        self.rssi_snr_routing_enabled = tk.BooleanVar(value=True)
+        self.battery_threshold_enabled = tk.BooleanVar(value=True)
+        self.duplicate_suppression_enabled = tk.BooleanVar(value=True)
+        self.battery_threshold_pct = tk.DoubleVar(value=20.0)
 
         self.gateway_pos = np.array([0.0, 0.0])
         self.nodes = None
@@ -105,7 +116,7 @@ class LoRaMeshSim:
         self.generate_obstacles()
         self.generate_nodes()
 
-    def calculate_toa(self, crc_enabled=True, implicit_header=False):
+    def calculate_toa(self, crc_enabled: bool = True, implicit_header: bool = False) -> float:
         t_symbol = (2 ** self.sf) / self.bw
         de = 1 if t_symbol > 0.016 else 0
         ih = 1 if implicit_header else 0
@@ -116,7 +127,7 @@ class LoRaMeshSim:
         )
         return (self.preamble_len + 4.25) * t_symbol + payload_symb_nb * t_symbol
 
-    def build_config(self):
+    def build_config(self) -> SimulationConfig:
         return SimulationConfig(
             v_supply=self.v_supply,
             tx_currents=self.tx_currents,
@@ -144,9 +155,17 @@ class LoRaMeshSim:
             field_size=self.field_size.get(),
             unit_mode=self.unit_mode.get(),
             mobility_enabled=self.mobility_mode.get() == "dynamic",
+            cad_lbt_enabled=self.cad_lbt_enabled.get(),
+            cad_duty_cycling_enabled=self.cad_duty_cycling_enabled.get(),
+            random_backoff_enabled=self.random_backoff_enabled.get(),
+            duty_cycle_enabled=self.duty_cycle_enabled.get(),
+            rssi_snr_routing_enabled=self.rssi_snr_routing_enabled.get(),
+            battery_threshold_enabled=self.battery_threshold_enabled.get(),
+            battery_threshold_pct=self.battery_threshold_pct.get(),
+            duplicate_suppression_enabled=self.duplicate_suppression_enabled.get(),
         )
 
-    def create_engine(self):
+    def create_engine(self) -> LoRaSimulationEngine:
         return LoRaSimulationEngine(
             config=self.build_config(),
             gateway_pos=self.gateway_pos,
@@ -154,7 +173,7 @@ class LoRaMeshSim:
             scene=self.scene_builder.scene,
         )
 
-    def build_scene_config(self):
+    def build_scene_config(self) -> SceneConfig:
         return SceneConfig(
             field_size=self.field_size.get(),
             obstacles_count=self.obstacles_count.get(),
@@ -163,25 +182,80 @@ class LoRaMeshSim:
             node_profile=self.node_profile.get(),
         )
 
-    def generate_obstacles(self):
+    def generate_obstacles(self) -> None:
         self.scene_builder.update_gateway(self.gateway_pos)
         self.obstacles = self.scene_builder.generate_obstacles(self.build_scene_config())
 
         if self.nodes is not None and len(self.nodes) > 0:
             self.draw_network()
 
-    def clear_obstacles(self):
+    def clear_obstacles(self) -> None:
         self.obstacles = []
         self.scene_builder.obstacles = []
+        self.scene_builder.scene.clear()
         self.obstacles_count.set(0)
         if self.nodes is not None and len(self.nodes) > 0:
             self.draw_network()
 
-    def setup_ui(self):
+    def load_preset_hidden_node(self) -> None:
+        from lora_mesh.geometry import Obstacle, Point2D
+
+        self.field_size.set(6.0)
+        self.gateway_pos = np.array([0.0, 0.8])
+        self.scene_builder.update_gateway(self.gateway_pos)
+        self.scene_builder.scene.clear()
+        wall_gw_left = Obstacle(-2.5, 0.1, 2.0, 0.25)
+        wall_gw_right = Obstacle(0.5, 0.1, 2.0, 0.25)
+        wall_sep_1 = Obstacle(-0.45, -2.0, 0.2, 1.4)
+        wall_sep_2 = Obstacle(0.25, -2.0, 0.2, 1.4)
+        self.scene_builder.scene.obstacles = [wall_gw_left, wall_gw_right, wall_sep_1, wall_sep_2]
+        self.obstacles = self.scene_builder.scene.get_obstacles_as_tuples()
+        self.obstacles_count.set(len(self.obstacles))
+        self.nodes = np.array(
+            [
+                [0.0, -0.1],
+                [-0.9, -1.1],
+                [0.0, -1.1],
+                [0.9, -1.1],
+            ],
+            dtype=float,
+        )
+        self.nodes_count.set(4)
+        self.scene_builder.scene.nodes = [Point2D(float(p[0]), float(p[1])) for p in self.nodes]
+        self.scenario.set("dense")
+        self.draw_network()
+
+    def load_preset_linear_5(self) -> None:
+        from lora_mesh.geometry import Obstacle, Point2D
+
+        self.field_size.set(6.0)
+        self.gateway_pos = np.array([-2.0, 2.0])
+        self.scene_builder.update_gateway(self.gateway_pos)
+        self.scene_builder.scene.clear()
+        obs1 = Obstacle(-2.8, 0.8, 3.6, 0.3)
+        obs2 = Obstacle(-0.8, -1.2, 3.6, 0.3)
+        self.scene_builder.scene.obstacles = [obs1, obs2]
+        self.obstacles = self.scene_builder.scene.get_obstacles_as_tuples()
+        self.obstacles_count.set(len(self.obstacles))
+        self.nodes = np.array(
+            [
+                [1.5, 2.0],
+                [1.5, 0.0],
+                [-1.5, 0.0],
+                [-1.5, -2.0],
+            ],
+            dtype=float,
+        )
+        self.nodes_count.set(4)
+        self.scene_builder.scene.nodes = [Point2D(float(p[0]), float(p[1])) for p in self.nodes]
+        self.scenario.set("dense")
+        self.draw_network()
+
+    def setup_ui(self) -> None:
         sidebar = ttk.Frame(self.root)
         sidebar.pack(side=tk.LEFT, fill=tk.Y, padx=(10, 0), pady=10)
 
-        self.ctrl_canvas = tk.Canvas(sidebar, width=360, highlightthickness=0)
+        self.ctrl_canvas = tk.Canvas(sidebar, width=380, highlightthickness=0)
         self.ctrl_canvas.pack(side=tk.LEFT, fill=tk.Y, expand=False)
 
         scrollbar = ttk.Scrollbar(sidebar, orient=tk.VERTICAL, command=self.ctrl_canvas.yview)
@@ -211,22 +285,77 @@ class LoRaMeshSim:
         self.ctrl_canvas.bind("<Enter>", bind_wheel)
         self.ctrl_canvas.bind("<Leave>", unbind_wheel)
 
+        switches_frame = ttk.LabelFrame(scrollable, text="Перемикачі оптимізацій")
+        switches_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(6, 4))
+
+        ttk.Checkbutton(
+            switches_frame,
+            text="CAD перед передачею (LBT / CSMA)",
+            variable=self.cad_lbt_enabled,
+        ).pack(anchor=tk.W, padx=6, pady=2)
+        ttk.Checkbutton(
+            switches_frame,
+            text="CAD-сон замість постійного прийому (RX)",
+            variable=self.cad_duty_cycling_enabled,
+        ).pack(anchor=tk.W, padx=6, pady=2)
+        ttk.Checkbutton(
+            switches_frame,
+            text="Випадкова затримка (проти прихованого вузла)",
+            variable=self.random_backoff_enabled,
+        ).pack(anchor=tk.W, padx=6, pady=2)
+        ttk.Checkbutton(
+            switches_frame,
+            text="Обмеження Duty Cycle (1%)",
+            variable=self.duty_cycle_enabled,
+        ).pack(anchor=tk.W, padx=6, pady=2)
+        ttk.Checkbutton(
+            switches_frame,
+            text="Фільтр ретрансляції за RSSI/SNR (без GNSS)",
+            variable=self.rssi_snr_routing_enabled,
+        ).pack(anchor=tk.W, padx=6, pady=2)
+        ttk.Checkbutton(
+            switches_frame,
+            text="Контроль порогу заряду батареї (> 20%)",
+            variable=self.battery_threshold_enabled,
+        ).pack(anchor=tk.W, padx=6, pady=2)
+        ttk.Checkbutton(
+            switches_frame,
+            text="Придушення дублюючих ретрансляцій",
+            variable=self.duplicate_suppression_enabled,
+        ).pack(anchor=tk.W, padx=6, pady=2)
+
         ctrl_frame = ttk.LabelFrame(scrollable, text="Параметри симуляції (LoRa SX1276 + SimPy)")
-        ctrl_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+        ctrl_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=6)
+
+        ttk.Label(ctrl_frame, text="Режим порівняння при запуску:").pack(pady=2)
+        ttk.Combobox(
+            ctrl_frame,
+            textvariable=self.comparison_mode,
+            values=("flooding_vs_managed", "star_vs_mesh"),
+            state="readonly",
+        ).pack(fill="x", pady=2)
+
+        ttk.Label(ctrl_frame, text="Модель маршрутизації (Mesh):").pack(pady=2)
+        ttk.Combobox(
+            ctrl_frame,
+            textvariable=self.routing_model,
+            values=("managed_flooding", "basic_flooding", "balanced", "min_hops", "distance_first"),
+            state="readonly",
+        ).pack(fill="x", pady=2)
 
         ttk.Label(ctrl_frame, text="Кількість перешкод:").pack()
         ttk.Entry(ctrl_frame, textvariable=self.obstacles_count).pack(pady=2)
 
-        ttk.Label(ctrl_frame, text="Кількість вузлів:").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Кількість вузлів:").pack(pady=3)
         ttk.Entry(ctrl_frame, textvariable=self.nodes_count).pack()
 
-        ttk.Label(ctrl_frame, text="Розмір поля (км):").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Розмір поля (км):").pack(pady=3)
         ttk.Entry(ctrl_frame, textvariable=self.field_size).pack()
 
-        ttk.Label(ctrl_frame, text="R_max для режиму 'distance' (км):").pack(pady=5)
+        ttk.Label(ctrl_frame, text="R_max для режиму 'distance' (км):").pack(pady=3)
         ttk.Entry(ctrl_frame, textvariable=self.r_max).pack()
 
-        ttk.Label(ctrl_frame, text="Режим мобільності:").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Режим мобільності:").pack(pady=3)
         mobility_combo = ttk.Combobox(
             ctrl_frame,
             textvariable=self.mobility_mode,
@@ -235,17 +364,17 @@ class LoRaMeshSim:
         )
         mobility_combo.pack(fill="x")
 
-        ttk.Label(ctrl_frame, text="Пакетів на вузол:").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Пакетів на вузол:").pack(pady=3)
         ttk.Entry(ctrl_frame, textvariable=self.packets_per_node).pack()
 
-        ttk.Label(ctrl_frame, text="Інтервал трафіку (с):").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Інтервал трафіку (с):").pack(pady=3)
         ttk.Entry(ctrl_frame, textvariable=self.packet_interval_s).pack()
 
-        ttk.Label(ctrl_frame, text="Швидкість руху (км/с):").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Швидкість руху (км/с):").pack(pady=3)
         self.mobility_speed_entry = ttk.Entry(ctrl_frame, textvariable=self.mobility_speed)
         self.mobility_speed_entry.pack(pady=2)
 
-        ttk.Label(ctrl_frame, text="Крок руху (с):").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Крок руху (с):").pack(pady=3)
         self.mobility_step_entry = ttk.Entry(ctrl_frame, textvariable=self.mobility_step_s)
         self.mobility_step_entry.pack(pady=2)
 
@@ -258,10 +387,10 @@ class LoRaMeshSim:
         self.mobility_mode.trace_add("write", on_mobility_mode_change)
         on_mobility_mode_change()
 
-        ttk.Label(ctrl_frame, text="Ретраї (без ACK):").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Ретраї (без ACK):").pack(pady=3)
         ttk.Entry(ctrl_frame, textvariable=self.max_retries).pack()
 
-        ttk.Label(ctrl_frame, text="Сценарій середовища:").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Сценарій середовища:").pack(pady=3)
         ttk.Combobox(
             ctrl_frame,
             textvariable=self.scenario,
@@ -269,7 +398,7 @@ class LoRaMeshSim:
             state="readonly",
         ).pack(fill="x")
 
-        ttk.Label(ctrl_frame, text="Модель доставки:").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Модель доставки:").pack(pady=3)
         ttk.Combobox(
             ctrl_frame,
             textvariable=self.link_model,
@@ -277,15 +406,7 @@ class LoRaMeshSim:
             state="readonly",
         ).pack(fill="x")
 
-        ttk.Label(ctrl_frame, text="Модель маршрутизації (Mesh):").pack(pady=5)
-        ttk.Combobox(
-            ctrl_frame,
-            textvariable=self.routing_model,
-            values=("balanced", "min_hops", "distance_first"),
-            state="readonly",
-        ).pack(fill="x")
-
-        ttk.Label(ctrl_frame, text="Тип перешкод:").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Тип перешкод:").pack(pady=3)
         ttk.Combobox(
             ctrl_frame,
             textvariable=self.obstacle_profile,
@@ -293,7 +414,7 @@ class LoRaMeshSim:
             state="readonly",
         ).pack(fill="x")
 
-        ttk.Label(ctrl_frame, text="Тип розміщення нод:").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Тип розміщення нод:").pack(pady=3)
         ttk.Combobox(
             ctrl_frame,
             textvariable=self.node_profile,
@@ -301,52 +422,55 @@ class LoRaMeshSim:
             state="readonly",
         ).pack(fill="x")
 
-        ttk.Separator(ctrl_frame, orient="horizontal").pack(fill="x", pady=10)
+        ttk.Separator(ctrl_frame, orient="horizontal").pack(fill="x", pady=8)
 
-        ttk.Label(ctrl_frame, text="Одиниці енергії:").pack(pady=5)
+        ttk.Label(ctrl_frame, text="Одиниці енергії:").pack(pady=2)
         ttk.Radiobutton(ctrl_frame, text="Джоулі (J/mJ)", variable=self.unit_mode, value="Joules").pack(anchor=tk.W)
         ttk.Radiobutton(ctrl_frame, text="Ампер-години (mAh)", variable=self.unit_mode, value="mAh").pack(anchor=tk.W)
 
-        ttk.Separator(ctrl_frame, orient="horizontal").pack(fill="x", pady=10)
+        ttk.Separator(ctrl_frame, orient="horizontal").pack(fill="x", pady=8)
         toa_ms = self.calculate_toa() * 1000
+        t_cad_ms = ((2 ** self.sf) / self.bw) * 2.0 * 1000
         ttk.Label(ctrl_frame, text=f"SF: {self.sf} | BW: {self.bw / 1000:.0f} kHz", foreground="darkgreen").pack()
-        ttk.Label(ctrl_frame, text=f"ToA: {toa_ms:.2f} ms | Capture: {self.capture_threshold_db:.1f} dB").pack()
+        ttk.Label(ctrl_frame, text=f"ToA: {toa_ms:.2f} ms | CAD: {t_cad_ms:.2f} ms").pack()
         ttk.Label(ctrl_frame, text=f"Sensitivity: {self.receiver_sensitivity_dbm:.1f} dBm").pack()
 
-        ttk.Button(ctrl_frame, text="Генерувати перешкоди", command=self.generate_obstacles).pack(fill="x", pady=5)
+        ttk.Button(ctrl_frame, text="Генерувати перешкоди", command=self.generate_obstacles).pack(fill="x", pady=4)
         ttk.Button(ctrl_frame, text="Очистити перешкоди", command=self.clear_obstacles).pack(fill="x", pady=2)
-        ttk.Button(ctrl_frame, text="Генерувати вузли", command=self.generate_nodes).pack(fill="x", pady=5)
+        ttk.Button(ctrl_frame, text="Генерувати вузли", command=self.generate_nodes).pack(fill="x", pady=4)
+        ttk.Button(ctrl_frame, text="Пресет 4.3: Прихований вузол (5 нод)", command=self.load_preset_hidden_node).pack(fill="x", pady=2)
+        ttk.Button(ctrl_frame, text="Пресет 4.3: Лінійна топологія (5 нод)", command=self.load_preset_linear_5).pack(fill="x", pady=2)
         ttk.Button(ctrl_frame, text="Запустити симуляцію", command=self.run_simulation).pack(fill="x", pady=5)
         ttk.Button(ctrl_frame, text="Покрокова візуалізація (Mesh)", command=self.run_step_visualization).pack(fill="x", pady=2)
 
         ttk.Separator(ctrl_frame, orient="horizontal").pack(fill="x", pady=5)
         ttk.Button(
             ctrl_frame,
-            text="Запустити серію (3 сценарії × 30)",
-            command=lambda: self.run_batch_simulation(30),
+            text="Запустити серію (3 сценарії × 15)",
+            command=lambda: self.run_batch_simulation(15),
         ).pack(fill="x", pady=5)
 
-        ttk.Label(ctrl_frame, text="* Клік по мапі змінює Gateway", foreground="blue").pack(pady=10)
+        ttk.Label(ctrl_frame, text="* Клік по мапі змінює Gateway", foreground="blue").pack(pady=8)
 
         self.fig, self.ax = plt.subplots(figsize=(5, 5))
         self.canvas = FigureCanvasTkAgg(self.fig, master=self.root)
         self.canvas.get_tk_widget().pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
         self.canvas.mpl_connect("button_press_event", self.on_click)
 
-    def on_click(self, event):
+    def on_click(self, event) -> None:
         if event.xdata is not None and event.ydata is not None:
             self.gateway_pos = np.array([event.xdata, event.ydata])
             self.scene_builder.update_gateway(self.gateway_pos)
             self.draw_network()
 
-    def generate_nodes(self):
+    def generate_nodes(self) -> None:
         target_count = self.nodes_count.get()
         self.nodes = self.scene_builder.generate_nodes(self.build_scene_config())
         if len(self.nodes) < target_count:
             print(f"Попередження: вдалося розмістити лише {len(self.nodes)} вузлів через щільність перешкод.")
         self.draw_network()
 
-    def draw_network(self):
+    def draw_network(self) -> None:
         self.ax.clear()
         for x, y, w, h in self.obstacles:
             self.ax.add_patch(Rectangle((x, y), w, h, color="red", alpha=0.3))
@@ -357,7 +481,7 @@ class LoRaMeshSim:
         self.ax.grid(True, linestyle=":")
         self.canvas.draw()
 
-    def run_simulation(self):
+    def run_simulation(self) -> None:
         if self.nodes is None or len(self.nodes) == 0:
             messagebox.showwarning("Помилка", "Спочатку згенеруйте вузли.")
             return
@@ -365,14 +489,22 @@ class LoRaMeshSim:
         scenario_name = self.scenario.get()
         n_nodes = len(self.nodes) + 1
         velocities = engine.sample_velocities(n_nodes)
-        star = engine.simulate("star", scenario_name, velocities=velocities.copy())
-        mesh = engine.simulate("mesh", scenario_name, velocities=velocities.copy())
+
+        if self.comparison_mode.get() == "flooding_vs_managed":
+            baseline = engine.simulate("basic_flooding", scenario_name, velocities=velocities.copy())
+            optimized = engine.simulate("managed_flooding", scenario_name, velocities=velocities.copy())
+            labels = ("Basic Flooding", "Managed Flooding (+CAD)")
+        else:
+            baseline = engine.simulate("star", scenario_name, velocities=velocities.copy())
+            optimized = engine.simulate("mesh", scenario_name, velocities=velocities.copy())
+            labels = ("Star (LoRaWAN)", f"Mesh ({self.routing_model.get()})")
+
         self._last_sim_velocities = velocities.copy()
         self._last_scenario = scenario_name
-        self.last_metrics = (star, mesh, scenario_name)
-        self.show_results(star, mesh, scenario_name)
+        self.last_metrics = (baseline, optimized, scenario_name)
+        self.show_results(baseline, optimized, scenario_name, labels=labels)
 
-    def run_step_visualization(self):
+    def run_step_visualization(self) -> None:
         if self.nodes is None or len(self.nodes) == 0:
             messagebox.showwarning("Помилка", "Спочатку згенеруйте вузли.")
             return
@@ -394,7 +526,7 @@ class LoRaMeshSim:
             return
         self.show_step_visualizer(trace, scenario_name)
 
-    def show_step_visualizer(self, trace, scenario_name):
+    def show_step_visualizer(self, trace: list, scenario_name: str) -> None:
         viewer = tk.Toplevel(self.root)
         viewer.title("Покрокова візуалізація руху та обрахунку (Mesh)")
 
@@ -509,34 +641,59 @@ class LoRaMeshSim:
         scale.set(start_idx)
         render_frame(start_idx)
 
-    def run_batch_simulation(self, iterations=30):
-        scenarios = ("ideal", "noisy", "dense", "blocked")
-        lines = ["РЕЗУЛЬТАТИ ПОРІВНЯННЯ (Star vs Mesh)"]
+    def run_batch_simulation(self, iterations: int = 15) -> None:
+        scenarios = ("ideal", "noisy", "dense")
+        comp_flood = self.comparison_mode.get() == "flooding_vs_managed"
+        title_str = (
+            "РЕЗУЛЬТАТИ СЕРІЇ (Basic Flooding vs Managed Flooding + CAD)"
+            if comp_flood
+            else "РЕЗУЛЬТАТИ СЕРІЇ (Star vs Mesh)"
+        )
+        lines = [title_str]
         for scenario_name in scenarios:
-            star_pdr, mesh_pdr = [], []
-            star_delay, mesh_delay = [], []
+            pdr_a, pdr_b = [], []
+            col_a, col_b = [], []
+            en_a, en_b = [], []
             for _ in range(iterations):
                 self.generate_obstacles()
                 self.generate_nodes()
                 engine = self.create_engine()
                 n_nodes = len(self.nodes) + 1
                 velocities = engine.sample_velocities(n_nodes)
-                star = engine.simulate("star", scenario_name, velocities=velocities.copy())
-                mesh = engine.simulate("mesh", scenario_name, velocities=velocities.copy())
-                star_pdr.append(star["pdr"])
-                mesh_pdr.append(mesh["pdr"])
-                star_delay.append(star["avg_delay"])
-                mesh_delay.append(mesh["avg_delay"])
+                if comp_flood:
+                    res_a = engine.simulate("basic_flooding", scenario_name, velocities=velocities.copy())
+                    res_b = engine.simulate("managed_flooding", scenario_name, velocities=velocities.copy())
+                else:
+                    res_a = engine.simulate("star", scenario_name, velocities=velocities.copy())
+                    res_b = engine.simulate("mesh", scenario_name, velocities=velocities.copy())
+                pdr_a.append(res_a["pdr"])
+                pdr_b.append(res_b["pdr"])
+                col_a.append(res_a.get("collisions", 0))
+                col_b.append(res_b.get("collisions", 0))
+                en_a.append(float(np.sum(res_a["energy"][1:])))
+                en_b.append(float(np.sum(res_b["energy"][1:])))
 
+            lbl_a, lbl_b = ("Basic", "Managed") if comp_flood else ("Star", "Mesh")
             lines.append(
-                f"\n[{scenario_name.upper()}] PDR Star: {np.mean(star_pdr):.1f}% | PDR Mesh: {np.mean(mesh_pdr):.1f}% | ΔPDR: {np.mean(mesh_pdr) - np.mean(star_pdr):.1f}%"
+                f"\n[{scenario_name.upper()}] PDR {lbl_a}: {np.mean(pdr_a):.1f}% | "
+                f"PDR {lbl_b}: {np.mean(pdr_b):.1f}% | ΔPDR: {np.mean(pdr_b) - np.mean(pdr_a):+.1f}%"
             )
-            lines.append(f"Delay Star: {np.mean(star_delay):.2f}s | Delay Mesh: {np.mean(mesh_delay):.2f}s")
+            lines.append(
+                f"Колізії {lbl_a}: {np.mean(col_a):.0f} | {lbl_b}: {np.mean(col_b):.0f} | "
+                f"Енергія {lbl_a}: {np.mean(en_a):.2f} | {lbl_b}: {np.mean(en_b):.2f}"
+            )
         messagebox.showinfo("Результати серії тестів", "\n".join(lines))
 
-    def show_results(self, star, mesh, scenario_name):
+    def show_results(
+        self,
+        star: dict,
+        mesh: dict,
+        scenario_name: str,
+        labels: tuple[str, str] = ("Star (LoRaWAN)", "Mesh (LoRa)"),
+    ) -> None:
+        lbl_a, lbl_b = labels
         res_win = tk.Toplevel(self.root)
-        res_win.title("Результати LoRa Star vs Mesh (динамічна SimPy-модель)")
+        res_win.title(f"Результати симуляції: {lbl_a} vs {lbl_b}")
 
         relay_loads = mesh["relay_load"][1:].copy()
         sorted_relays = (np.argsort(relay_loads)[::-1] + 1).tolist()
@@ -555,41 +712,59 @@ class LoRaMeshSim:
         sub_unit_label = "мДж" if self.unit_mode.get() == "Joules" else "mAh"
         mult = 1000 if self.unit_mode.get() == "Joules" else 1
 
-        results_text = f"""
-=== МЕТРИКИ ЕФЕКТИВНОСТІ ===
-Сценарій: {scenario_name.upper()}
-Режим: {"Реалістичний (RSSI/SNR + колізії)" if self.link_model.get() == "realistic" else "Спрощений (по відстані)"}
-Мобільність: {"Динамічний" if self.mobility_mode.get() == "dynamic" else "Статичний"}
-Маршрутизація Mesh: {self.routing_model.get()}
-Розміщення нод: {self.node_profile.get()} | Перешкоди: {self.obstacle_profile.get()}
+        switches_summary = (
+            f"CAD LBT={'ON' if self.cad_lbt_enabled.get() else 'OFF'} | "
+            f"CAD Sleep={'ON' if self.cad_duty_cycling_enabled.get() else 'OFF'} | "
+            f"Backoff={'ON' if self.random_backoff_enabled.get() else 'OFF'} | "
+            f"DutyCycle(1%)={'ON' if self.duty_cycle_enabled.get() else 'OFF'}\n"
+            f"RSSI/SNR Filter={'ON' if self.rssi_snr_routing_enabled.get() else 'OFF'} | "
+            f"BatThresh={'ON' if self.battery_threshold_enabled.get() else 'OFF'} | "
+            f"DupSupp={'ON' if self.duplicate_suppression_enabled.get() else 'OFF'}"
+        )
+
+        results_text = f"""=== МЕТРИКИ ЕФЕКТИВНОСТІ ===
+Сценарій: {scenario_name.upper()} | Вузлів: {len(self.nodes)}
+Маршрутизація: {self.routing_model.get()}
+Перемикачі:
+{switches_summary}
 
 PDR (Доставка пакетів):
-• Star (LoRaWAN): {star['pdr']:.1f}%
-• Mesh (LoRa):    {mesh['pdr']:.1f}%
+• {lbl_a:<24}: {star['pdr']:.1f}%
+• {lbl_b:<24}: {mesh['pdr']:.1f}%
+РІЗНИЦЯ PDR: {mesh['pdr'] - star['pdr']:+.1f}%
 
-ПЕРЕВАГА MESH: {mesh['pdr'] - star['pdr']:.1f}%
-Сер. затримка (Star/Mesh): {star['avg_delay']:.2f}s / {mesh['avg_delay']:.2f}s
-Сер. ретраї (Star/Mesh): {star['avg_retry']:.2f} / {mesh['avg_retry']:.2f}
+КОЛІЗІЇ ТА НАВАНТАЖЕННЯ ЕФІРУ:
+• Колізії ({lbl_a} / {lbl_b}): {star.get('collisions', 0)} / {mesh.get('collisions', 0)}
+• Передач в ефір (TX):       {star.get('total_transmissions', 0)} / {mesh.get('total_transmissions', 0)}
+• Перевірок CAD ({lbl_b}):    {mesh.get('cad_checks', 0)} (зайнято: {mesh.get('cad_busy', 0)})
+• Придушено дублікатів:      {mesh.get('suppressed_relays', 0)}
+• Затримок Duty Cycle (1%):  {mesh.get('duty_cycle_delays', 0)} (відкинуто: {mesh.get('duty_cycle_drops', 0)})
+• Сер. затримка:             {star['avg_delay']:.2f}s / {mesh['avg_delay']:.2f}s
 
 ЕНЕРГОСПОЖИВАННЯ SX1276 ({unit_label})
 Загальне:
-• Star (LoRaWAN): {total_star_energy:.4f} {unit_label}
-• Mesh (LoRa):    {total_mesh_energy:.4f} {unit_label}
+• {lbl_a:<24}: {total_star_energy:.4f} {unit_label}
+• {lbl_b:<24}: {total_mesh_energy:.4f} {unit_label}
 Середнє на вузол:
-• Star (LoRaWAN): {avg_star_energy * mult:.3f} {sub_unit_label}
-• Mesh (LoRa):    {avg_mesh_energy * mult:.3f} {sub_unit_label}
+• {lbl_a:<24}: {avg_star_energy * mult:.3f} {sub_unit_label}
+• {lbl_b:<24}: {avg_mesh_energy * mult:.3f} {sub_unit_label}
 
-Покриття вузлів:
-• Star (LoRaWAN): {star['connected_nodes']}/{len(self.nodes)} вузлів
-• Mesh (LoRa):    {mesh['connected_nodes']}/{len(self.nodes)} вузлів
-
-Критичні вузли (для Mesh мережі):
+Критичні вузли-ретранслятори ({lbl_b}):
 1. Вузол #{top_relay_indices[0]}: {int(mesh['relay_load'][top_relay_indices[0]])} пак.
 2. Вузол #{top_relay_indices[1]}: {int(mesh['relay_load'][top_relay_indices[1]])} пак.
 3. Вузол #{top_relay_indices[2]}: {int(mesh['relay_load'][top_relay_indices[2]])} пак.
 """
-        tk.Label(info_frame, text=results_text, justify=tk.LEFT, font=("Courier", 10), background="#f8f9fa", relief="solid", padx=15, pady=15).pack(pady=10)
-        ttk.Button(info_frame, text="Закрити", command=res_win.destroy).pack(pady=10)
+        tk.Label(
+            info_frame,
+            text=results_text,
+            justify=tk.LEFT,
+            font=("Courier", 9),
+            background="#f8f9fa",
+            relief="solid",
+            padx=12,
+            pady=12,
+        ).pack(pady=6)
+        ttk.Button(info_frame, text="Закрити", command=res_win.destroy).pack(pady=6)
 
         fig_res, ax_res = plt.subplots(figsize=(6, 6))
         all_pts = mesh["positions"]
@@ -601,7 +776,7 @@ PDR (Доставка пакетів):
 
         draw_network_topology(ax_res, all_pts, parent, direct_links)
 
-        max_energy = np.max(mesh["energy"][1:]) if len(mesh["energy"]) > 1 else 1
+        max_energy = max(float(np.max(mesh["energy"][1:])), 1e-6) if len(mesh["energy"]) > 1 else 1.0
         for i in range(1, len(all_pts)):
             has_direct_link = bool(direct_links[i])
             is_connected_mesh = parent[i] != -1
@@ -627,7 +802,7 @@ PDR (Доставка пакетів):
 
         ax_res.scatter(self.gateway_pos[0], self.gateway_pos[1], c="gold", s=450, marker="*", edgecolors="black", label="Gateway", zorder=10)
         mobility_label = "динамічний" if self.mobility_mode.get() == "dynamic" else "статичний"
-        ax_res.set_title(f"Маршрути Mesh ({mobility_label}) + енергоспоживання")
+        ax_res.set_title(f"{lbl_b} ({mobility_label}) + енергоспоживання")
         ax_res.set_xlabel("Відстань (км)")
         ax_res.set_ylabel("Відстань (км)")
         ax_res.grid(True, linestyle=":", alpha=0.5)

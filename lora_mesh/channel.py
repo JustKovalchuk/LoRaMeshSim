@@ -162,23 +162,56 @@ class SignalTracker:
     def __init__(self, capture_threshold_db: float = 6.0) -> None:
         self.capture_threshold_db = capture_threshold_db
         self.active_signals: dict[int, list[dict]] = {}
+        self.total_collisions: int = 0
+        self.node_collisions: dict[int, int] = {}
 
     def clear(self) -> None:
         self.active_signals.clear()
+        self.total_collisions = 0
+        self.node_collisions.clear()
+
+    def is_channel_busy(
+        self,
+        node_id: int,
+        current_time: float,
+        min_rssi_dbm: Optional[float] = None,
+    ) -> bool:
+        active = self.active_signals.get(node_id, [])
+        if not active:
+            return False
+        alive = [s for s in active if s["end"] > current_time]
+        self.active_signals[node_id] = alive
+        for sig in alive:
+            if min_rssi_dbm is None or sig["rssi"] >= min_rssi_dbm:
+                return True
+        return False
 
     def register_signal(self, receiver_id: int, signal: dict, current_time: float) -> None:
         active = self.active_signals.setdefault(receiver_id, [])
         active = [s for s in active if s["end"] > current_time]
 
+        collision_occurred = False
         for other in active:
+            if other.get("sender") == signal.get("sender"):
+                continue
             diff = signal["rssi"] - other["rssi"]
             if diff >= self.capture_threshold_db:
+                if not other["captured"] and not other["collided"]:
+                    collision_occurred = True
                 other["captured"] = True
             elif -diff >= self.capture_threshold_db:
+                if not signal["captured"] and not signal["collided"]:
+                    collision_occurred = True
                 signal["captured"] = True
             else:
+                if not signal["collided"] or not other["collided"]:
+                    collision_occurred = True
                 signal["collided"] = True
                 other["collided"] = True
+
+        if collision_occurred:
+            self.total_collisions += 1
+            self.node_collisions[receiver_id] = self.node_collisions.get(receiver_id, 0) + 1
 
         active.append(signal)
         self.active_signals[receiver_id] = active

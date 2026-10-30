@@ -136,6 +136,9 @@ class Scene:
     def clear(self) -> None:
         self.obstacles.clear()
 
+    def clear_obstacles(self) -> None:
+        self.obstacles.clear()
+
     def add_obstacle(self, obstacle: Obstacle) -> None:
         self.obstacles.append(obstacle)
 

@@ -12,6 +12,8 @@ class RoutingMetricType(str, Enum):
     BALANCED = "balanced"
     MIN_HOPS = "min_hops"
     DISTANCE_FIRST = "distance_first"
+    BASIC_FLOODING = "basic_flooding"
+    MANAGED_FLOODING = "managed_flooding"
 
 
 class RoutingStrategy(ABC):
@@ -19,6 +21,10 @@ class RoutingStrategy(ABC):
     @abstractmethod
     def name(self) -> str:
         pass
+
+    @property
+    def is_flooding(self) -> bool:
+        return False
 
     @abstractmethod
     def compute_topology(
@@ -159,6 +165,9 @@ class MeshDijkstraRoutingStrategy(RoutingStrategy):
                     costs[v] = costs[u] + edge_cost
                     parent[v] = u
 
+        for idx, node in enumerate(nodes):
+            node.gateway_rank = float(costs[idx])
+
         return parent, direct_links
 
     def get_route(
@@ -182,3 +191,132 @@ class MeshDijkstraRoutingStrategy(RoutingStrategy):
             route.append(cur)
 
         return route
+
+
+class BasicFloodingStrategy(RoutingStrategy):
+    def __init__(self, max_hops: int = 6) -> None:
+        self.max_hops = max_hops
+
+    @property
+    def name(self) -> str:
+        return "basic_flooding"
+
+    @property
+    def is_flooding(self) -> bool:
+        return True
+
+    def compute_topology(
+        self,
+        nodes: list[BaseNode],
+        scene: Scene,
+        channel: PropagationModel,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        n = len(nodes)
+        ranks = np.full(n, np.inf)
+        ranks[0] = 0.0
+        parent = np.full(n, -1, dtype=int)
+        visited = np.zeros(n, dtype=bool)
+        direct_links = np.zeros(n, dtype=bool)
+
+        for i in range(1, n):
+            ok, rssi = channel.is_link_ok(nodes[i].position, nodes[0].position, nodes[i].radio, scene)
+            direct_links[i] = ok
+            if ok:
+                nodes[i].gateway_rssi = rssi
+
+        for _ in range(n):
+            candidates = np.where(~visited)[0]
+            if len(candidates) == 0:
+                break
+            u = candidates[np.argmin(ranks[candidates])]
+            if ranks[u] == np.inf:
+                break
+            visited[u] = True
+
+            for v in range(n):
+                if v == u or visited[v]:
+                    continue
+                ok, rssi = channel.is_link_ok(nodes[v].position, nodes[u].position, nodes[v].radio, scene)
+                if not ok:
+                    continue
+                sensitivity = nodes[v].radio.receiver_sensitivity_dbm
+                rssi_penalty = max(0.0, (sensitivity + 30.0 - rssi) / 25.0)
+                step_rank = 1.0 + rssi_penalty
+                if ranks[u] + step_rank < ranks[v]:
+                    ranks[v] = ranks[u] + step_rank
+                    parent[v] = u
+                    nodes[v].gateway_rssi = rssi
+
+        for idx, node in enumerate(nodes):
+            node.gateway_rank = float(ranks[idx])
+
+        return parent, direct_links
+
+    def get_route(
+        self,
+        source_id: int,
+        parents: np.ndarray,
+        direct_links: np.ndarray,
+    ) -> Optional[list[int]]:
+        if parents[source_id] == -1:
+            return None
+        return [source_id, 0]
+
+    def should_relay(
+        self,
+        node: BaseNode,
+        sender_rank: float,
+        rssi_dbm: float,
+        snr_db: float,
+        rssi_snr_enabled: bool = False,
+        battery_threshold_enabled: bool = False,
+        battery_threshold_pct: float = 20.0,
+    ) -> bool:
+        if battery_threshold_enabled and node.battery_percent < battery_threshold_pct:
+            return False
+        if rssi_snr_enabled and node.gateway_rank >= sender_rank:
+            return False
+        return True
+
+
+class ManagedFloodingStrategy(BasicFloodingStrategy):
+    def __init__(
+        self,
+        max_hops: int = 6,
+        rssi_snr_enabled: bool = True,
+        battery_threshold_enabled: bool = True,
+        battery_threshold_pct: float = 20.0,
+    ) -> None:
+        super().__init__(max_hops=max_hops)
+        self.rssi_snr_enabled = rssi_snr_enabled
+        self.battery_threshold_enabled = battery_threshold_enabled
+        self.battery_threshold_pct = battery_threshold_pct
+
+    @property
+    def name(self) -> str:
+        return "managed_flooding"
+
+    def should_relay(
+        self,
+        node: BaseNode,
+        sender_rank: float,
+        rssi_dbm: float,
+        snr_db: float,
+        rssi_snr_enabled: Optional[bool] = None,
+        battery_threshold_enabled: Optional[bool] = None,
+        battery_threshold_pct: Optional[float] = None,
+    ) -> bool:
+        use_rssi_snr = self.rssi_snr_enabled if rssi_snr_enabled is None else rssi_snr_enabled
+        use_battery = self.battery_threshold_enabled if battery_threshold_enabled is None else battery_threshold_enabled
+        min_bat = self.battery_threshold_pct if battery_threshold_pct is None else battery_threshold_pct
+
+        if use_battery and node.battery_percent < min_bat:
+            return False
+
+        if use_rssi_snr:
+            if not np.isfinite(node.gateway_rank) or node.gateway_rank >= sender_rank - 0.05:
+                return False
+            if rssi_dbm < node.radio.receiver_sensitivity_dbm or snr_db < node.radio.snr_threshold_db:
+                return False
+
+        return True
