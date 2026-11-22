@@ -45,15 +45,18 @@ GATEWAY_POS = np.array([0.0, 0.0])
 
 BASE_PHY = dict(
     v_supply=3.3,
-    tx_currents={20: 0.120, 17: 0.087, 13: 0.029, 7: 0.020},
+    tx_currents={22: 0.118, 20: 0.088, 17: 0.058, 14: 0.045, 10: 0.032},
     current_tx_power=17,
-    i_rx_lna_on=0.0115,
+    i_rx_lna_on=0.0053,
+    i_cad=0.0046,
+    i_idle=0.0006,
+    i_sleep=0.00000016,
     sf=9,
     bw=125000,
     cr=1,
     payload_len=20,
     preamble_len=8,
-    receiver_sensitivity_dbm=-137.0,
+    receiver_sensitivity_dbm=-131.0,
     snr_threshold_db=-7.5,
     capture_threshold_db=6.0,
     l0_db=40.0,
@@ -222,7 +225,7 @@ def plot_pdr(data: dict, scenario_key: str, fig_label: str, out_path: str):
         "dense": "Щільна міська забудова (Dense NLoS)",
     }
     title = (
-        f"Рис. {fig_label}. Залежність PDR від кількості вузлів\n"
+        f"Залежність PDR від кількості вузлів\n"
         f"Сценарій: {scenario_ua.get(scenario_key, scenario_key)}"
     )
 
@@ -251,7 +254,7 @@ def plot_pdr(data: dict, scenario_key: str, fig_label: str, out_path: str):
 
 def plot_energy(all_data: dict, out_path: str):
     title = (
-        "Рис. 3.9. Порівняння загального енергоспоживання мережі\n"
+        "Порівняння загального енергоспоживання мережі\n"
         "залежно від кількості вузлів (Базовий хвильовий vs Керований флудинг + CAD)"
     )
 
@@ -288,7 +291,7 @@ def plot_energy(all_data: dict, out_path: str):
 
 def plot_collisions(all_data: dict, out_path: str):
     title = (
-        "Рис. 3.10. Кількість колізій у радіоефірі залежно від масштабу мережі\n"
+        "Кількість колізій у радіоефірі залежно від масштабу мережі\n"
         "(Вплив механізму CAD + випадкової затримки та керованого флудингу)"
     )
 

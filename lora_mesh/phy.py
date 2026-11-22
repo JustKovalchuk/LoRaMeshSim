@@ -8,25 +8,26 @@ class LoRaRadioProfile:
     v_supply: float = 3.3
     tx_currents: dict[int, float] = field(
         default_factory=lambda: {
-            20: 0.120,
-            17: 0.087,
-            13: 0.029,
-            7: 0.020,
+            22: 0.118,
+            20: 0.088,
+            17: 0.058,
+            14: 0.045,
+            10: 0.032,
         }
     )
     current_tx_power: int = 17
-    i_rx_lna_on: float = 0.0115
+    i_rx_lna_on: float = 0.0053
     sf: int = 9
     bw: int = 125000
     cr: int = 1
     payload_len: int = 20
     preamble_len: int = 8
-    receiver_sensitivity_dbm: float = -137.0
+    receiver_sensitivity_dbm: float = -131.0
     snr_threshold_db: float = -7.5
     capture_threshold_db: float = 6.0
-    i_cad: float = 0.0108
-    i_idle: float = 0.0015
-    i_sleep: float = 0.0000002
+    i_cad: float = 0.0046
+    i_idle: float = 0.0006
+    i_sleep: float = 0.00000016
     cad_symbols: float = 2.0
     cad_check_interval_s: float = 0.10
     cad_snr_margin_db: float = 1.5
@@ -80,7 +81,7 @@ class LoRaRadioProfile:
 
     def get_tx_current(self, tx_power_dbm: Optional[int] = None) -> float:
         pwr = self.current_tx_power if tx_power_dbm is None else tx_power_dbm
-        return self.tx_currents.get(pwr, 0.087)
+        return self.tx_currents.get(pwr, 0.058)
 
     def _convert_charge_to_unit(self, charge_coulombs: float, unit: str) -> float:
         if unit == "Joules":
@@ -148,5 +149,5 @@ class LoRaRadioProfile:
         return self._convert_charge_to_unit(total_charge, unit)
 
     @classmethod
-    def default_sx1276(cls) -> "LoRaRadioProfile":
+    def default_sx1262(cls) -> "LoRaRadioProfile":
         return cls()

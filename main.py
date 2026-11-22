@@ -48,17 +48,21 @@ class LoRaMeshSim:
         self.root = root
         self.root.title("LoRa Mesh Simulator — CAD / CSMA & Managed Flooding")
 
-        # --- Фізичні параметри LoRa (SX127x) ---
+        # --- Фізичні параметри LoRa (SX1262) ---
         self.v_supply = 3.3
 
         self.tx_currents = {
-            20: 0.120,   # +20 dBm (PA_BOOST)
-            17: 0.087,   # +17 dBm (PA_BOOST)
-            13: 0.029,   # +13 dBm (RFO)
-            7: 0.020,    # +7 dBm (RFO)
+            22: 0.118,   # +22 dBm
+            20: 0.088,   # +20 dBm
+            17: 0.058,   # +17 dBm
+            14: 0.045,   # +14 dBm
+            10: 0.032,   # +10 dBm
         }
         self.current_tx_power = 17
-        self.i_rx_lna_on = 0.0115
+        self.i_rx_lna_on = 0.0053
+        self.i_cad = 0.0046
+        self.i_idle = 0.0006
+        self.i_sleep = 0.00000016
 
         # LoRa PHY
         self.sf = 9
@@ -66,7 +70,7 @@ class LoRaMeshSim:
         self.cr = 1
         self.payload_len = 20
         self.preamble_len = 8
-        self.receiver_sensitivity_dbm = -137.0
+        self.receiver_sensitivity_dbm = -131.0
         self.snr_threshold_db = -7.5
         self.capture_threshold_db = 6.0
 
@@ -133,6 +137,9 @@ class LoRaMeshSim:
             tx_currents=self.tx_currents,
             current_tx_power=self.current_tx_power,
             i_rx_lna_on=self.i_rx_lna_on,
+            i_cad=self.i_cad,
+            i_idle=self.i_idle,
+            i_sleep=self.i_sleep,
             sf=self.sf,
             bw=self.bw,
             cr=self.cr,
@@ -324,7 +331,7 @@ class LoRaMeshSim:
             variable=self.duplicate_suppression_enabled,
         ).pack(anchor=tk.W, padx=6, pady=2)
 
-        ctrl_frame = ttk.LabelFrame(scrollable, text="Параметри симуляції (LoRa SX1276 + SimPy)")
+        ctrl_frame = ttk.LabelFrame(scrollable, text="Параметри симуляції (LoRa SX1262 + SimPy)")
         ctrl_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=6)
 
         ttk.Label(ctrl_frame, text="Режим порівняння при запуску:").pack(pady=2)
@@ -741,7 +748,7 @@ PDR (Доставка пакетів):
 • Затримок Duty Cycle (1%):  {mesh.get('duty_cycle_delays', 0)} (відкинуто: {mesh.get('duty_cycle_drops', 0)})
 • Сер. затримка:             {star['avg_delay']:.2f}s / {mesh['avg_delay']:.2f}s
 
-ЕНЕРГОСПОЖИВАННЯ SX1276 ({unit_label})
+ЕНЕРГОСПОЖИВАННЯ SX1262 ({unit_label})
 Загальне:
 • {lbl_a:<24}: {total_star_energy:.4f} {unit_label}
 • {lbl_b:<24}: {total_mesh_energy:.4f} {unit_label}

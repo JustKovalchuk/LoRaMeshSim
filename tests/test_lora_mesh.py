@@ -5,6 +5,7 @@ from lora_mesh import (
     DeviceNode,
     EnvironmentScenario,
     GatewayNode,
+    Geometry,
     LoRaNetwork,
     LoRaRadioProfile,
     LoRaSimulationEngine,
