@@ -1,18 +1,3 @@
-"""
-generate_report.py — Автоматичний запуск симуляцій та побудова графіків
-для магістерської роботи (Розділ 3):
-  • Порівняльний аналіз: Зірка (LoRaWAN) vs Базовий хвильовий (Basic Flooding)
-    vs Оптимізований керований флудинг (Managed Flooding + CAD/CSMA)
-  • Масштабування від 10 до 100 вузлів у відкритому просторі та щільній забудові
-
-Генерує 5 файлів у папці report_figures/:
-  fig3_6_ideal_pdr.png     — PDR: Відкритий простір (Ideal)
-  fig3_7_noisy_pdr.png     — PDR: Зашумлене середовище (Noisy)
-  fig3_8_dense_pdr.png     — PDR: Щільна забудова (Dense NLoS)
-  fig3_9_energy.png        — Енергоспоживання мережі до 100 вузлів
-  fig3_10_collisions.png   — Кількість колізій у радіоефірі до 100 вузлів
-"""
-
 import argparse
 import os
 import sys

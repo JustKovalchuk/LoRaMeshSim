@@ -48,15 +48,14 @@ class LoRaMeshSim:
         self.root = root
         self.root.title("LoRa Mesh Simulator — CAD / CSMA & Managed Flooding")
 
-        # --- Фізичні параметри LoRa (SX1262) ---
         self.v_supply = 3.3
 
         self.tx_currents = {
-            22: 0.118,   # +22 dBm
-            20: 0.088,   # +20 dBm
-            17: 0.058,   # +17 dBm
-            14: 0.045,   # +14 dBm
-            10: 0.032,   # +10 dBm
+            22: 0.118,
+            20: 0.088,
+            17: 0.058,
+            14: 0.045,
+            10: 0.032,
         }
         self.current_tx_power = 17
         self.i_rx_lna_on = 0.0053
@@ -64,7 +63,6 @@ class LoRaMeshSim:
         self.i_idle = 0.0006
         self.i_sleep = 0.00000016
 
-        # LoRa PHY
         self.sf = 9
         self.bw = 125000
         self.cr = 1
@@ -74,11 +72,9 @@ class LoRaMeshSim:
         self.snr_threshold_db = -7.5
         self.capture_threshold_db = 6.0
 
-        # Радіоканал
         self.l0_db = 40.0
         self.path_loss_exp = 2.8
 
-        # Параметри симуляції
         self.unit_mode = tk.StringVar(value="mAh")
         self.nodes_count = tk.IntVar(value=30)
         self.obstacles_count = tk.IntVar(value=8)
@@ -98,7 +94,6 @@ class LoRaMeshSim:
         self.obstacle_profile = tk.StringVar(value="mixed")
         self.node_profile = tk.StringVar(value="uniform")
 
-        # Перемикачі оптимізацій (MAC / Маршрутизація)
         self.cad_lbt_enabled = tk.BooleanVar(value=True)
         self.cad_duty_cycling_enabled = tk.BooleanVar(value=True)
         self.random_backoff_enabled = tk.BooleanVar(value=True)
@@ -203,60 +198,6 @@ class LoRaMeshSim:
         self.obstacles_count.set(0)
         if self.nodes is not None and len(self.nodes) > 0:
             self.draw_network()
-
-    def load_preset_hidden_node(self) -> None:
-        from lora_mesh.geometry import Obstacle, Point2D
-
-        self.field_size.set(6.0)
-        self.gateway_pos = np.array([0.0, 0.8])
-        self.scene_builder.update_gateway(self.gateway_pos)
-        self.scene_builder.scene.clear()
-        wall_gw_left = Obstacle(-2.5, 0.1, 2.0, 0.25)
-        wall_gw_right = Obstacle(0.5, 0.1, 2.0, 0.25)
-        wall_sep_1 = Obstacle(-0.45, -2.0, 0.2, 1.4)
-        wall_sep_2 = Obstacle(0.25, -2.0, 0.2, 1.4)
-        self.scene_builder.scene.obstacles = [wall_gw_left, wall_gw_right, wall_sep_1, wall_sep_2]
-        self.obstacles = self.scene_builder.scene.get_obstacles_as_tuples()
-        self.obstacles_count.set(len(self.obstacles))
-        self.nodes = np.array(
-            [
-                [0.0, -0.1],
-                [-0.9, -1.1],
-                [0.0, -1.1],
-                [0.9, -1.1],
-            ],
-            dtype=float,
-        )
-        self.nodes_count.set(4)
-        self.scene_builder.scene.nodes = [Point2D(float(p[0]), float(p[1])) for p in self.nodes]
-        self.scenario.set("dense")
-        self.draw_network()
-
-    def load_preset_linear_5(self) -> None:
-        from lora_mesh.geometry import Obstacle, Point2D
-
-        self.field_size.set(6.0)
-        self.gateway_pos = np.array([-2.0, 2.0])
-        self.scene_builder.update_gateway(self.gateway_pos)
-        self.scene_builder.scene.clear()
-        obs1 = Obstacle(-2.8, 0.8, 3.6, 0.3)
-        obs2 = Obstacle(-0.8, -1.2, 3.6, 0.3)
-        self.scene_builder.scene.obstacles = [obs1, obs2]
-        self.obstacles = self.scene_builder.scene.get_obstacles_as_tuples()
-        self.obstacles_count.set(len(self.obstacles))
-        self.nodes = np.array(
-            [
-                [1.5, 2.0],
-                [1.5, 0.0],
-                [-1.5, 0.0],
-                [-1.5, -2.0],
-            ],
-            dtype=float,
-        )
-        self.nodes_count.set(4)
-        self.scene_builder.scene.nodes = [Point2D(float(p[0]), float(p[1])) for p in self.nodes]
-        self.scenario.set("dense")
-        self.draw_network()
 
     def setup_ui(self) -> None:
         sidebar = ttk.Frame(self.root)
@@ -445,8 +386,6 @@ class LoRaMeshSim:
         ttk.Button(ctrl_frame, text="Генерувати перешкоди", command=self.generate_obstacles).pack(fill="x", pady=4)
         ttk.Button(ctrl_frame, text="Очистити перешкоди", command=self.clear_obstacles).pack(fill="x", pady=2)
         ttk.Button(ctrl_frame, text="Генерувати вузли", command=self.generate_nodes).pack(fill="x", pady=4)
-        ttk.Button(ctrl_frame, text="Пресет 4.3: Прихований вузол (5 нод)", command=self.load_preset_hidden_node).pack(fill="x", pady=2)
-        ttk.Button(ctrl_frame, text="Пресет 4.3: Лінійна топологія (5 нод)", command=self.load_preset_linear_5).pack(fill="x", pady=2)
         ttk.Button(ctrl_frame, text="Запустити симуляцію", command=self.run_simulation).pack(fill="x", pady=5)
         ttk.Button(ctrl_frame, text="Покрокова візуалізація (Mesh)", command=self.run_step_visualization).pack(fill="x", pady=2)
 

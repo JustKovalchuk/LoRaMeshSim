@@ -79,7 +79,6 @@ class WebVisualAdapter(VisualAdapter):
 
     @staticmethod
     def get_embedded_dashboard_html() -> str:
-        """Повертає сучасний адаптивний веб-інтерфейс для візуалізації LoRa Mesh."""
         return """<!DOCTYPE html>
 <html lang="uk">
 <head>
@@ -407,14 +406,12 @@ class WebVisualAdapter(VisualAdapter):
       totalVal.textContent = frame.total_packets || 0;
       eventDetails.innerHTML = `Подія: <b>${frame.event}</b><br>` + JSON.stringify(frame.details, null, 2).replace(/\\n/g, '<br>');
 
-      // Clear Canvas
       ctx.fillStyle = '#0b0f19';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       const fieldSize = 6.0;
       const { scale } = worldToScreen(0, 0, fieldSize);
 
-      // Сітка
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
       ctx.lineWidth = 1;
       const gridSteps = 6;
@@ -434,7 +431,6 @@ class WebVisualAdapter(VisualAdapter):
         ctx.stroke();
       }
 
-      // Перешкоди
       const obstacles = frame.obstacles || [];
       ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
       ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)';
@@ -451,7 +447,6 @@ class WebVisualAdapter(VisualAdapter):
       const parents = frame.parent || [];
       const directLinks = frame.direct_links || [];
 
-      // Зв'язки Mesh
       for (let i = 1; i < positions.length; i++) {
         const pIdx = parents[i];
         if (pIdx !== -1 && pIdx < positions.length) {
@@ -467,7 +462,6 @@ class WebVisualAdapter(VisualAdapter):
         }
       }
 
-      // Прямі лінії до шлюзу
       if (positions.length > 0) {
         const gw = worldToScreen(positions[0][0], positions[0][1], fieldSize);
         for (let i = 1; i < positions.length; i++) {
@@ -485,7 +479,6 @@ class WebVisualAdapter(VisualAdapter):
         }
       }
 
-      // Вузли-датчики
       for (let i = 1; i < positions.length; i++) {
         const p = worldToScreen(positions[i][0], positions[i][1], fieldSize);
         const isDirect = directLinks[i];
@@ -508,7 +501,6 @@ class WebVisualAdapter(VisualAdapter):
         ctx.fillText(i, p.x + 8, p.y + 4);
       }
 
-      // Шлюз (Gateway)
       if (positions.length > 0) {
         const gw = worldToScreen(positions[0][0], positions[0][1], fieldSize);
         ctx.fillStyle = '#fbbf24';

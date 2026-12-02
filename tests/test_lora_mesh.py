@@ -145,7 +145,6 @@ class TestLoRaMeshOOP(unittest.TestCase):
         self.assertEqual(first_snap["event"], "start")
         self.assertIsNotNone(first_snap.get("positions"))
 
-        # Verify node domain metrics were updated
         self.assertGreater(engine.network.nodes[1].metrics.packets_generated, 0)
         self.assertGreater(engine.network.nodes[1].metrics.energy_consumed, 0.0)
 
@@ -167,9 +166,7 @@ class TestLoRaMeshOOP(unittest.TestCase):
 
     def test_geometry_aabb_and_ccw(self) -> None:
         rect = (0.0, 0.0, 2.0, 2.0)
-        # Far outside - rejected by AABB
         self.assertFalse(Geometry.line_intersects_rect((5.0, 5.0), (10.0, 10.0), rect))
-        # Crossing the rect
         self.assertTrue(Geometry.line_intersects_rect((-1.0, 1.0), (3.0, 1.0), rect))
 
 

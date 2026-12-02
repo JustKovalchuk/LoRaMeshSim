@@ -1,18 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-visualize_dynamic.py — Інтерактивна кастомна візуалізація динамічного LoRa-середовища.
-
-Запуск:
-  python visualize_dynamic.py
-
-Можливості (вмикаються галочками):
-  • Карта мережі — фінальні позиції, маршрути, стан зв'язку
-  • Траєкторії руху вузлів — згасаючі шляхи, старт/фініш
-  • PDR у часі — ковзне вікно + наростаюче значення
-  • Зв'язність мережі у часі — кількість досяжних вузлів
-  • Затримки / Ретраї — розподіл гістограмами
-"""
-
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -27,8 +12,6 @@ import numpy as np
 
 from scene_builder import SceneBuilder, SceneConfig
 from simulation_core import LoRaSimulationEngine, SimulationConfig
-
-# ── Константи ─────────────────────────────────────────────────────────────────
 
 GATEWAY_POS = np.array([0.0, 0.0])
 
@@ -73,12 +56,7 @@ BASE_PHY = dict(
     mobility_enabled=True,
 )
 
-# ── Аналіз трасування ─────────────────────────────────────────────────────────
-
 def extract_trajectories(trace: list) -> dict:
-    """
-    Повертає {node_id: [(t, x, y), ...]} з мобільних подій трасування.
-    """
     mob = [f for f in trace if f["event"] in ("start", "mobility", "end")]
     if not mob:
         return {}
@@ -93,10 +71,6 @@ def extract_trajectories(trace: list) -> dict:
 
 
 def extract_pdr_series(trace: list, window: int = 10):
-    """
-    Повертає (times, rolling_pdr, cumulative_pdr) з подій пакетів.
-    rolling_pdr — PDR за останні `window` спроб.
-    """
     events = [f for f in trace if f["event"] == "packet"]
     if not events:
         return np.array([]), np.array([]), np.array([])
@@ -116,9 +90,6 @@ def extract_pdr_series(trace: list, window: int = 10):
 
 
 def extract_connectivity_series(trace: list, mode: str):
-    """
-    Повертає (times, n_connected) з мобільних та стартової/фінальної подій.
-    """
     frames = [f for f in trace if f["event"] in ("start", "mobility", "end")]
     if not frames:
         return np.array([]), np.array([])
@@ -134,18 +105,11 @@ def extract_connectivity_series(trace: list, mode: str):
 
 
 def extract_delays_retries(trace: list):
-    """
-    Повертає (delays_s, retries) з подій пакетів.
-    delays_s  — лише для успішно доставлених.
-    retries   — для всіх (attempts - 1).
-    """
     events = [f for f in trace if f["event"] == "packet"]
     delays = [f["details"]["delay_s"] for f in events if f["details"].get("delivered")]
     retries = [f["details"]["attempts"] - 1 for f in events]
     return np.array(delays), np.array(retries, dtype=int)
 
-
-# ── Головне вікно ─────────────────────────────────────────────────────────────
 
 class DynamicVisualizer:
     def __init__(self, root: tk.Tk):
@@ -159,13 +123,10 @@ class DynamicVisualizer:
 
         self._build_ui()
 
-    # ── Побудова інтерфейсу ───────────────────────────────────────────────────
-
     def _build_ui(self):
         pane = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True)
 
-        # ── Ліва панель: налаштування ─────────────────────────────────────────
         left = ttk.Frame(pane, width=330)
         left.pack_propagate(False)
         pane.add(left, weight=0)
@@ -191,11 +152,9 @@ class DynamicVisualizer:
 
         self._build_controls(scrollable)
 
-        # ── Права панель: графіки ─────────────────────────────────────────────
         self.plot_frame = ttk.Frame(pane)
         pane.add(self.plot_frame, weight=1)
 
-        # Підказка до запуску
         ttk.Label(
             self.plot_frame,
             text="Налаштуйте параметри та натисніть «Запустити».",
@@ -205,7 +164,6 @@ class DynamicVisualizer:
     def _build_controls(self, parent: ttk.Frame):
         pad = {"padx": 8, "pady": 3}
 
-        # ── Перемикачі оптимізацій ────────────────────────────────────────────
         opt = ttk.LabelFrame(parent, text="Перемикачі оптимізацій")
         opt.pack(fill="x", **pad)
 
@@ -228,7 +186,6 @@ class DynamicVisualizer:
         ]:
             ttk.Checkbutton(opt, text=lbl, variable=var).pack(anchor="w", padx=4, pady=1)
 
-        # ── Симуляція ─────────────────────────────────────────────────────────
         sim = ttk.LabelFrame(parent, text="Параметри симуляції")
         sim.pack(fill="x", **pad)
 
@@ -281,7 +238,6 @@ class DynamicVisualizer:
             lambda f: ttk.Spinbox(f, textvariable=self.pdr_window_var,
                                   from_=3, to=50, increment=1))
 
-        # ── Мобільність ───────────────────────────────────────────────────────
         mob = ttk.LabelFrame(parent, text="Мобільність вузлів")
         mob.pack(fill="x", **pad)
 
@@ -303,7 +259,6 @@ class DynamicVisualizer:
         self.step_entry = ttk.Entry(mob, textvariable=self.step_var)
         self.step_entry.pack(fill="x", padx=4, pady=(2, 6))
 
-        # ── Що відображати ────────────────────────────────────────────────────
         vis = ttk.LabelFrame(parent, text="Що відображати")
         vis.pack(fill="x", **pad)
 
@@ -325,7 +280,6 @@ class DynamicVisualizer:
         chk("Зв'язність мережі у часі",    self.show_conn,  "")
         chk("Гістограми затримок / ретраїв", self.show_hist, "")
 
-        # ── Запуск ────────────────────────────────────────────────────────────
         btn = ttk.LabelFrame(parent, text="Управління")
         btn.pack(fill="x", **pad)
 
@@ -344,8 +298,6 @@ class DynamicVisualizer:
         st = "normal" if dynamic else "disabled"
         self.speed_entry.configure(state=st)
         self.step_entry.configure(state=st)
-
-    # ── Запуск симуляції ──────────────────────────────────────────────────────
 
     def run(self):
         self._status("Симуляція запускається...", "blue")
@@ -442,8 +394,6 @@ class DynamicVisualizer:
             for m, r in results.items()
         )
         self._status(summary, "darkgreen")
-
-    # ── Рендер ───────────────────────────────────────────────────────────────
 
     def _render(self, results: dict, scenario_key: str, topology: str,
                 pdr_win: int, is_dynamic: bool):
